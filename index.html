@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7f5">
+  <title>Pomodoro Timer</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f7f7f5;
+      --panel: #ffffff;
+      --text: #202020;
+      --muted: #777;
+      --line: #e8e8e5;
+      --accent: #303030;
+      --soft: #eeeeeb;
+      --shadow: 0 12px 40px rgba(0,0,0,.045);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      display: flex; justify-content: center; padding: 42px 18px;
+    }
+    .app { width: min(100%, 620px); }
+    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:42px; }
+    .brand { font-size: 14px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+    button {
+      border: 1px solid var(--line); background: var(--panel); color: var(--text);
+      border-radius: 10px; padding: 10px 14px; font: inherit; cursor:pointer;
+      transition: background .15s, transform .15s;
+    }
+    button:hover { background: var(--soft); }
+    button:active { transform: scale(.98); }
+    button:focus-visible, input:focus-visible { outline: 2px solid #777; outline-offset: 3px; }
+    .settings-toggle { font-size:13px; }
+    .timer-card {
+      background: var(--panel); border:1px solid var(--line); border-radius:24px;
+      padding: clamp(24px, 6vw, 48px); box-shadow:var(--shadow); text-align:center;
+    }
+    .modes { display:flex; justify-content:center; gap:8px; flex-wrap:wrap; }
+    .mode { border-color:transparent; background:transparent; color:var(--muted); font-size:13px; }
+    .mode.active { background:var(--soft); color:var(--text); font-weight:650; }
+    .eyebrow { margin:36px 0 8px; color:var(--muted); font-size:11px; font-weight:700; letter-spacing:.18em; }
+    .time {
+      font-size:clamp(76px, 19vw, 112px); font-weight:650; letter-spacing:-.075em;
+      line-height:1; font-variant-numeric:tabular-nums; margin:0;
+    }
+    .progress { height:4px; background:var(--soft); border-radius:9px; margin:30px 0 24px; overflow:hidden; }
+    .progress > div { height:100%; width:0%; background:var(--accent); transition:width .25s linear; }
+    .session { color:var(--muted); font-size:13px; min-height:20px; }
+    .controls { display:flex; justify-content:center; gap:10px; margin-top:26px; }
+    .primary { background:var(--accent); color:white; border-color:var(--accent); min-width:132px; font-weight:650; }
+    .primary:hover { background:#484848; }
+    .secondary { min-width:100px; }
+    .below { display:flex; justify-content:space-between; gap:12px; color:var(--muted); font-size:12px; margin:18px 4px 0; }
+    .settings {
+      display:none; margin-top:18px; background:var(--panel); border:1px solid var(--line);
+      border-radius:18px; padding:22px; box-shadow:var(--shadow);
+    }
+    .settings.open { display:block; }
+    .settings h2 { font-size:15px; margin:0 0 18px; }
+    .fields { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:16px; }
+    label { display:block; color:var(--muted); font-size:12px; }
+    input[type=number] {
+      display:block; width:100%; margin-top:7px; padding:11px 10px; border:1px solid var(--line);
+      border-radius:9px; background:#fff; color:var(--text); font:inherit;
+    }
+    .checks { display:grid; gap:12px; margin-top:18px; }
+    .check { display:flex; align-items:center; gap:9px; color:var(--text); font-size:13px; }
+    .check input { accent-color:#303030; }
+    .settings-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:20px; }
+    .note { color:var(--muted); font-size:11px; line-height:1.6; margin:16px 2px 0; }
+    footer { text-align:center; color:#999; font-size:11px; margin-top:28px; }
+    @media (max-width:480px) {
+      body { padding-top:26px; }
+      header { margin-bottom:25px; }
+      .timer-card { border-radius:18px; }
+      .fields { grid-template-columns:1fr 1fr; gap:12px; }
+      .controls { gap:7px; }
+      .primary { min-width:112px; }
+      .secondary { min-width:82px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div class="brand">Pomodoro Timer</div>
+      <button class="settings-toggle" id="settingsToggle" aria-expanded="false" aria-controls="settings">Settings</button>
+    </header>
+
+    <section class="timer-card" aria-label="Pomodoro timer">
+      <nav class="modes" aria-label="Timer mode">
+        <button class="mode active" data-mode="focus">集中</button>
+        <button class="mode" data-mode="short">短い休憩</button>
+        <button class="mode" data-mode="long">長い休憩</button>
+      </nav>
+      <p class="eyebrow" id="modeLabel">FOCUS SESSION</p>
+      <h1 class="time" id="time" aria-live="off">25:00</h1>
+      <div class="progress" aria-label="進行状況"><div id="progress"></div></div>
+      <div class="session" id="sessionText">1回目の集中セッション</div>
+      <div class="controls">
+        <button class="primary" id="startPause">開始</button>
+        <button class="secondary" id="reset">リセット</button>
+        <button class="secondary" id="skip">スキップ</button>
+      </div>
+    </section>
+
+    <div class="below">
+      <span id="cycleText">完了した集中：0回</span>
+      <span id="statusText">待機中</span>
+    </div>
+
+    <section class="settings" id="settings" aria-label="Settings">
+      <h2>タイマー設定</h2>
+      <div class="fields">
+        <label>集中時間（分）<input id="focusMinutes" type="number" min="1" max="180" value="25"></label>
+        <label>短い休憩（分）<input id="shortMinutes" type="number" min="1" max="60" value="5"></label>
+        <label>長い休憩（分）<input id="longMinutes" type="number" min="1" max="90" value="15"></label>
+        <label>長い休憩までの集中回数<input id="longEvery" type="number" min="2" max="12" value="4"></label>
+      </div>
+      <div class="checks">
+        <label class="check"><input id="autoStart" type="checkbox"> セッション終了後、自動で次を開始</label>
+        <label class="check"><input id="soundEnabled" type="checkbox" checked> 終了音を鳴らす</label>
+        <label class="check"><input id="notifyEnabled" type="checkbox"> ブラウザ通知を許可する</label>
+      </div>
+      <div class="settings-actions">
+        <button id="defaults">初期設定に戻す</button>
+        <button class="primary" id="saveSettings">保存</button>
+      </div>
+      <p class="note">設定はこのブラウザに保存されます。通知はブラウザの許可が必要です。自動開始は、ブラウザがバックグラウンドにある場合などに制限されることがあります。</p>
+    </section>
+    <footer>Focus on one thing at a time.</footer>
+  </main>
+
+  <script>
+    const defaults = {
+      focus: 25, short: 5, long: 15, longEvery: 4,
+      autoStart: false, sound: true, notify: false
+    };
+    const $ = id => document.getElementById(id);
+    let settings = loadSettings();
+    let mode = "focus";
+    let completedFocus = 0;
+    let remaining = settings.focus * 60;
+    let total = remaining;
+    let running = false;
+    let endAt = null;
+    let interval = null;
+
+    function loadSettings() {
+      try { return { ...defaults, ...JSON.parse(localStorage.getItem("pomodoro-settings") || "{}") }; }
+      catch { return { ...defaults }; }
+    }
+    function saveSettings() {
+      localStorage.setItem("pomodoro-settings", JSON.stringify(settings));
+    }
+    function durationFor(which) { return settings[which] * 60; }
+    function labelFor(which) {
+      return ({ focus: "FOCUS SESSION", short: "SHORT BREAK", long: "LONG BREAK" })[which];
+    }
+    function modeName(which) {
+      return ({ focus: "集中", short: "短い休憩", long: "長い休憩" })[which];
+    }
+    function render() {
+      const mins = Math.floor(remaining / 60);
+      const secs = remaining % 60;
+      $("time").textContent = `${String(mins).padStart(2,"0")}:${String(secs).padStart(2,"0")}`;
+      $("modeLabel").textContent = labelFor(mode);
+      $("progress").style.width = `${Math.max(0, Math.min(100, (1 - remaining / total) * 100))}%`;
+      $("sessionText").textContent = mode === "focus"
+        ? `${completedFocus + 1}回目の集中セッション`
+        : `${modeName(mode)}中`;
+      $("cycleText").textContent = `完了した集中：${completedFocus}回`;
+      $("startPause").textContent = running ? "一時停止" : "開始";
+      $("statusText").textContent = running ? "計測中" : "待機中";
+      document.title = `${$("time").textContent} · ${modeName(mode)} | Pomodoro`;
+      document.querySelectorAll(".mode").forEach(btn => {
+        const active = btn.dataset.mode === mode;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", String(active));
+      });
+    }
+    function stopTicker() {
+      if (interval) clearInterval(interval);
+      interval = null;
+    }
+    function tick() {
+      if (!running) return;
+      remaining = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+      if (remaining <= 0) {
+        remaining = 0;
+        running = false;
+        stopTicker();
+        render();
+        finishSession();
+        return;
+      }
+      render();
+    }
+    function start() {
+      if (running) return;
+      running = true;
+      endAt = Date.now() + remaining * 1000;
+      stopTicker();
+      interval = setInterval(tick, 200);
+      render();
+    }
+    function pause() {
+      if (!running) return;
+      tick();
+      if (!running) return;
+      running = false;
+      stopTicker();
+      render();
+    }
+    function reset() {
+      running = false;
+      stopTicker();
+      remaining = total;
+      endAt = null;
+      render();
+    }
+    function setMode(nextMode) {
+      running = false;
+      stopTicker();
+      mode = nextMode;
+      total = durationFor(mode);
+      remaining = total;
+      endAt = null;
+      render();
+    }
+    function nextMode() {
+      if (mode === "focus") {
+        completedFocus++;
+        return completedFocus % settings.longEvery === 0 ? "long" : "short";
+      }
+      return "focus";
+    }
+    function playSound() {
+      if (!settings.sound) return;
+      try {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        const ctx = new AudioContext();
+        [0, 0.22, 0.44].forEach((delay, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.frequency.value = i === 1 ? 880 : 660;
+          gain.gain.setValueAtTime(0.0001, ctx.currentTime + delay);
+          gain.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + delay + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + delay + 0.18);
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + delay); osc.stop(ctx.currentTime + delay + 0.2);
+        });
+        setTimeout(() => ctx.close(), 1000);
+      } catch {}
+    }
+    async function sendNotification() {
+      if (!settings.notify || !("Notification" in window) || Notification.permission !== "granted") return;
+      try { new Notification("Pomodoro Timer", { body: `${modeName(mode)}が終了しました。` }); } catch {}
+    }
+    function finishSession() {
+      playSound();
+      sendNotification();
+      const next = nextMode();
+      setMode(next);
+      if (settings.autoStart) start();
+    }
+    function chooseMode(which) {
+      if (which === mode) return;
+      setMode(which);
+    }
+    function validNumber(id, min, max) {
+      const n = Number($(id).value);
+      if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${min}〜${max}の整数を入力してください。`);
+      return n;
+    }
+    function fillSettings() {
+      $("focusMinutes").value = settings.focus;
+      $("shortMinutes").value = settings.short;
+      $("longMinutes").value = settings.long;
+      $("longEvery").value = settings.longEvery;
+      $("autoStart").checked = settings.autoStart;
+      $("soundEnabled").checked = settings.sound;
+      $("notifyEnabled").checked = settings.notify;
+    }
+
+    $("startPause").addEventListener("click", () => running ? pause() : start());
+    $("reset").addEventListener("click", reset);
+    $("skip").addEventListener("click", () => setMode(nextMode()));
+    document.querySelectorAll(".mode").forEach(btn =>
+      btn.addEventListener("click", () => chooseMode(btn.dataset.mode)));
+    $("settingsToggle").addEventListener("click", () => {
+      const open = $("settings").classList.toggle("open");
+      $("settingsToggle").setAttribute("aria-expanded", String(open));
+    });
+    $("saveSettings").addEventListener("click", async () => {
+      try {
+        const next = {
+          focus: validNumber("focusMinutes", 1, 180),
+          short: validNumber("shortMinutes", 1, 60),
+          long: validNumber("longMinutes", 1, 90),
+          longEvery: validNumber("longEvery", 2, 12),
+          autoStart: $("autoStart").checked,
+          sound: $("soundEnabled").checked,
+          notify: $("notifyEnabled").checked
+        };
+        if (next.notify && "Notification" in window && Notification.permission === "default") {
+          const permission = await Notification.requestPermission();
+          if (permission !== "granted") next.notify = false;
+        } else if (!("Notification" in window) || Notification.permission !== "granted") {
+          next.notify = false;
+        }
+        settings = next;
+        saveSettings();
+        setMode(mode);
+        $("settings").classList.remove("open");
+        $("settingsToggle").setAttribute("aria-expanded", "false");
+      } catch (error) {
+        alert(error.message);
+      }
+    });
+    $("defaults").addEventListener("click", () => {
+      settings = { ...defaults };
+      fillSettings();
+      saveSettings();
+      setMode("focus");
+    });
+
+    // Reconcile the countdown after returning to the tab.
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+    window.addEventListener("beforeunload", stopTicker);
+
+    fillSettings();
+    setMode("focus");
+  </script>
+</body>
+</html>
