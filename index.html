@@ -239,25 +239,66 @@
       }
       return "focus";
     }
-    function playSound() {
-      if (!settings.sound) return;
-      try {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContext) return;
-        const ctx = new AudioContext();
-        [0, 0.22, 0.44].forEach((delay, i) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.frequency.value = i === 1 ? 880 : 660;
-          gain.gain.setValueAtTime(0.0001, ctx.currentTime + delay);
-          gain.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + delay + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + delay + 0.18);
-          osc.connect(gain); gain.connect(ctx.destination);
-          osc.start(ctx.currentTime + delay); osc.stop(ctx.currentTime + delay + 0.2);
-        });
-        setTimeout(() => ctx.close(), 1000);
-      } catch {}
-    }
+    
+function playSound() {
+  if (!settings.sound) return;
+
+  try {
+    const AudioContext =
+      window.AudioContext || window.webkitAudioContext;
+
+    if (!AudioContext) return;
+
+    const ctx = new AudioContext();
+    const volume = 0.8;
+
+    // ベル音の周波数（基本音＋倍音）
+    const frequencies = [880, 1320, 1760];
+
+    // 3回再生（1.5秒間隔）
+    [0, 1.5, 3.0].forEach((delay) => {
+
+      frequencies.forEach((frequency, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        const start = ctx.currentTime + delay;
+
+        // 音色
+        osc.type = "sine";
+        osc.frequency.value = frequency;
+
+        // 音量の設定
+        gain.gain.setValueAtTime(0.0001, start);
+
+        gain.gain.exponentialRampToValueAtTime(
+          volume * (i === 0 ? 0.12 : 0.04),
+          start + 0.02
+        );
+
+        // 徐々に音を小さくする
+        gain.gain.exponentialRampToValueAtTime(
+          0.0001,
+          start + 1.0
+        );
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(start);
+        osc.stop(start + 1.05);
+      });
+
+    });
+
+    // 再生終了後にAudioContextを閉じる
+    setTimeout(() => ctx.close(), 4500);
+
+  } catch (error) {
+    console.error("Alarm error:", error);
+  }
+}
+
     async function sendNotification() {
       if (!settings.notify || !("Notification" in window) || Notification.permission !== "granted") return;
       try { new Notification("Pomodoro Timer", { body: `${modeName(mode)}が終了しました。` }); } catch {}
