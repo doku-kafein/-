@@ -140,7 +140,37 @@
       focus: 25, short: 5, long: 15, longEvery: 4,
       autoStart: false, sound: true, notify: false
     };
+    const bounds = {
+      focus: [1, 180],
+      short: [1, 60],
+      long: [1, 90],
+      longEvery: [2, 12]
+    };
     const $ = id => document.getElementById(id);
+
+    function sanitizeInt(val, min, max, fallback) {
+      const n = Number(val);
+      return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
+    }
+
+    function loadSettings() {
+      try {
+        const raw = JSON.parse(localStorage.getItem("pomodoro-settings") || "{}");
+        if (!raw || typeof raw !== "object") return { ...defaults };
+        return {
+          focus: sanitizeInt(raw.focus, ...bounds.focus, defaults.focus),
+          short: sanitizeInt(raw.short, ...bounds.short, defaults.short),
+          long: sanitizeInt(raw.long, ...bounds.long, defaults.long),
+          longEvery: sanitizeInt(raw.longEvery, ...bounds.longEvery, defaults.longEvery),
+          autoStart: typeof raw.autoStart === "boolean" ? raw.autoStart : defaults.autoStart,
+          sound: typeof raw.sound === "boolean" ? raw.sound : defaults.sound,
+          notify: typeof raw.notify === "boolean" ? raw.notify : defaults.notify
+        };
+      } catch {
+        return { ...defaults };
+      }
+    }
+
     let settings = loadSettings();
     let mode = "focus";
     let completedFocus = 0;
@@ -150,12 +180,10 @@
     let endAt = null;
     let interval = null;
 
-    function loadSettings() {
-      try { return { ...defaults, ...JSON.parse(localStorage.getItem("pomodoro-settings") || "{}") }; }
-      catch { return { ...defaults }; }
-    }
     function saveSettings() {
-      localStorage.setItem("pomodoro-settings", JSON.stringify(settings));
+      try {
+        localStorage.setItem("pomodoro-settings", JSON.stringify(settings));
+      } catch {}
     }
     function durationFor(which) { return settings[which] * 60; }
     function labelFor(which) {
@@ -165,11 +193,12 @@
       return ({ focus: "集中", short: "短い休憩", long: "長い休憩" })[which];
     }
     function render() {
+      const safeTotal = Math.max(1, total);
       const mins = Math.floor(remaining / 60);
       const secs = remaining % 60;
       $("time").textContent = `${String(mins).padStart(2,"0")}:${String(secs).padStart(2,"0")}`;
       $("modeLabel").textContent = labelFor(mode);
-      $("progress").style.width = `${Math.max(0, Math.min(100, (1 - remaining / total) * 100))}%`;
+      $("progress").style.width = `${Math.max(0, Math.min(100, (1 - remaining / safeTotal) * 100))}%`;
       $("sessionText").textContent = mode === "focus"
         ? `${completedFocus + 1}回目の集中セッション`
         : `${modeName(mode)}中`;
@@ -219,6 +248,7 @@
     function reset() {
       running = false;
       stopTicker();
+      total = durationFor(mode);
       remaining = total;
       endAt = null;
       render();
@@ -232,39 +262,66 @@
       endAt = null;
       render();
     }
-    function nextMode() {
+    function nextMode({ countAsCompleted }) {
       if (mode === "focus") {
-        completedFocus++;
-        return completedFocus % settings.longEvery === 0 ? "long" : "short";
+        if (countAsCompleted) completedFocus++;
+        return completedFocus > 0 && completedFocus % settings.longEvery === 0 ? "long" : "short";
       }
       return "focus";
     }
-    
 
-function playSound() {
-  if (!settings.sound) return;
-
-  const audio = document.getElementById("alarmSound");
-
-  audio.volume = 0.8;
-  audio.pause();
-  audio.currentTime = 0;
-
-  audio.play().catch(console.error);
-}
-
-
-    async function sendNotification() {
-      if (!settings.notify || !("Notification" in window) || Notification.permission !== "granted") return;
-      try { new Notification("Pomodoro Timer", { body: `${modeName(mode)}が終了しました。` }); } catch {}
+    function playBeepFallback() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = 880;
+        gain.gain.value = 0.08;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => {
+          osc.stop();
+          ctx.close().catch(() => {});
+        }, 250);
+      } catch {}
     }
+
+    function playSound() {
+      if (!settings.sound) return;
+      const audio = $("alarmSound");
+      if (!audio) {
+        playBeepFallback();
+        return;
+      }
+      audio.volume = 0.8;
+      audio.pause();
+      audio.currentTime = 0;
+      const p = audio.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(() => playBeepFallback());
+      }
+    }
+
+    function sendNotification(finishedMode) {
+      if (!settings.notify || !("Notification" in window) || Notification.permission !== "granted") return;
+      try {
+        new Notification("Pomodoro Timer", { body: `${modeName(finishedMode)}が終了しました。` });
+      } catch {}
+    }
+
     function finishSession() {
+      const finishedMode = mode;
       playSound();
-      sendNotification();
-      const next = nextMode();
+      sendNotification(finishedMode);
+      const next = nextMode({ countAsCompleted: finishedMode === "focus" });
       setMode(next);
       if (settings.autoStart) start();
     }
+
     function chooseMode(which) {
       if (which === mode) return;
       setMode(which);
@@ -286,7 +343,7 @@ function playSound() {
 
     $("startPause").addEventListener("click", () => running ? pause() : start());
     $("reset").addEventListener("click", reset);
-    $("skip").addEventListener("click", () => setMode(nextMode()));
+    $("skip").addEventListener("click", () => setMode(nextMode({ countAsCompleted: false })));
     document.querySelectorAll(".mode").forEach(btn =>
       btn.addEventListener("click", () => chooseMode(btn.dataset.mode)));
     $("settingsToggle").addEventListener("click", () => {
@@ -296,23 +353,40 @@ function playSound() {
     $("saveSettings").addEventListener("click", async () => {
       try {
         const next = {
-          focus: validNumber("focusMinutes", 1, 180),
-          short: validNumber("shortMinutes", 1, 60),
-          long: validNumber("longMinutes", 1, 90),
-          longEvery: validNumber("longEvery", 2, 12),
+          focus: validNumber("focusMinutes", ...bounds.focus),
+          short: validNumber("shortMinutes", ...bounds.short),
+          long: validNumber("longMinutes", ...bounds.long),
+          longEvery: validNumber("longEvery", ...bounds.longEvery),
           autoStart: $("autoStart").checked,
           sound: $("soundEnabled").checked,
           notify: $("notifyEnabled").checked
         };
-        if (next.notify && "Notification" in window && Notification.permission === "default") {
-          const permission = await Notification.requestPermission();
-          if (permission !== "granted") next.notify = false;
-        } else if (!("Notification" in window) || Notification.permission !== "granted") {
-          next.notify = false;
+        if (next.notify) {
+          if (!("Notification" in window)) {
+            next.notify = false;
+            alert("このブラウザは通知に対応していません。");
+          } else if (Notification.permission === "default") {
+            const permission = await Notification.requestPermission();
+            if (permission !== "granted") {
+              next.notify = false;
+              alert("通知が許可されなかったため、通知設定をOFFにしました。");
+            }
+          } else if (Notification.permission !== "granted") {
+            next.notify = false;
+            alert("ブラウザ側で通知がブロックされているため、通知設定をOFFにしています。");
+          }
         }
         settings = next;
+        fillSettings();
         saveSettings();
-        setMode(mode);
+        if (!running) {
+          total = durationFor(mode);
+          remaining = Math.min(remaining, total);
+          if (remaining === 0 || total === settings[mode] * 60 && remaining > total) {
+            remaining = total;
+          }
+          render();
+        }
         $("settings").classList.remove("open");
         $("settingsToggle").setAttribute("aria-expanded", "false");
       } catch (error) {
@@ -326,7 +400,6 @@ function playSound() {
       setMode("focus");
     });
 
-    // Reconcile the countdown after returning to the tab.
     document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
     window.addEventListener("beforeunload", stopTicker);
 
